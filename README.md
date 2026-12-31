@@ -88,18 +88,21 @@ All instructions below use Python directly. Slurm and shell submission scripts a
 | `requirements.txt` | Pinned Python package versions |
 | `README.md` | Installation and reproduction instructions |
 
-All dataset CSVs are stored directly in `datasets/`, without dataset-specific subfolders. Downloaded FASTA files should be placed in the same directory.
+Each dataset CSV sits in its own directory under `datasets/`. A downloaded FASTA file
+belongs beside the CSV it goes with.
 
-Generated features and results are stored separately for each dataset:
+Generated features and results are written under `CANN_REVISION_ROOT`, separately for
+each collection:
 
-- `features/<dataset>/`
-- `outputs/<dataset>/`
+- `features/main/<collection>_features/`
+- `results/5CV_<collection>_main/`
 
 ### Source Files
 
 | File | Purpose |
 | --- | --- |
-| `src/cann.py` | Count usable genomes, generate features, and validate feature files |
+| `src/facets.py` | Persistent facet numbers in closed form |
+| `src/cann_features.py` | Count usable genomes, generate features, and validate feature files |
 | `src/psrt.py` | Persistent descriptor calculations |
 | `src/kmer_only_encoder.py` | Nucleotide k-mer counting |
 | `src/config.py` | Paths, feature settings, model settings, and cross-validation configuration |
@@ -144,8 +147,8 @@ Use the corresponding viral benchmark files from this archive and retain the ori
 For example, the NCBI 2022 files should be located at:
 
 ```text
-datasets/Yau2022_record_processed.csv
-datasets/Yau2022_record_processed.fasta
+datasets/NCBI2022/Yau2022_record_processed.csv
+datasets/NCBI2022/Yau2022_record_processed.fasta
 ```
 
 The metadata files contain the following numbers of records before pipeline filtering:
@@ -161,7 +164,7 @@ The main classification pipeline performs sequence cleaning, duplicate handling,
 
 ### NCBI 2026 and NCBI 2026 All
 
-The CSV metadata for NCBI 2026 and NCBI 2026 All are also provided directly in `datasets/`.
+The CSV metadata for NCBI 2026 and NCBI 2026 All are also provided, each in its own directory under `datasets/`.
 
 Their corresponding genomic sequences can be downloaded from [NCBI Virus](https://www.ncbi.nlm.nih.gov/labs/virus/) or [NCBI Nucleotide](https://www.ncbi.nlm.nih.gov/nuccore/) using the accession.version identifiers in the CSV files. The processed FASTA files used in this study can also be provided by the authors upon request.
 
@@ -174,7 +177,7 @@ FASTA files are not included in this GitHub repository because of their size.
 1. Obtain the corresponding benchmark sequences from the linked archive, download them from NCBI, or request the processed FASTA files from the authors.
 2. When downloading from NCBI, use the exact accession.version identifiers listed in the dataset CSV.
 3. Save the sequences in FASTA format.
-4. Place the FASTA directly in `datasets/`, beside its CSV.
+4. Place the FASTA beside its CSV, in the same directory under `datasets/`.
 5. Use the same filename stem as the CSV, replacing `.csv` with `.fasta`.
 
 Retain the family labels supplied in the CSV files. Current NCBI taxonomic assignments may differ from those used in the original benchmarks.
@@ -239,41 +242,32 @@ Run all subsequent commands from the main repository directory with this environ
 
 The following commands run the complete feature-generation and repeated cross-validation workflow directly, without Slurm submission scripts.
 
-### Step 1: Configure the Dataset
+### Step 1: Select the Dataset
 
-Use the following path section in `src/config.py`, preserving the remaining feature, model, and training settings:
+Run settings are read from environment variables, so `src/config.py` does not need to
+be edited. From the repository root:
 
-```python
-from pathlib import Path
-
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-
-# Main benchmark options:
-# NCBI2020, NCBI2022, NCBI2024, NCBI2024_All
-DATASET_NAME = "NCBI2022"
-
-DATASET_FILENAMES = {
-    "NCBI2020": "Yau2020_record_processed",
-    "NCBI2022": "Yau2022_record_processed",
-    "NCBI2024": "NCBI_record_valid_nucleotide",
-    "NCBI2024_All": "NCBI_record_valid_count",
-}
-
-BASE_DIR = PROJECT_DIR / "datasets"
-FILE_STEM = DATASET_FILENAMES[DATASET_NAME]
-
-CSV_PATH = BASE_DIR / f"{FILE_STEM}.csv"
-FASTA_PATH = BASE_DIR / f"{FILE_STEM}.fasta"
-
-PSRT_BASE = PROJECT_DIR / "features" / DATASET_NAME
-KMER_COUNT_ROOT = PSRT_BASE / "output_kmer" / "kmer_counts"
-
-RESULT_DIR = PROJECT_DIR / "outputs" / DATASET_NAME
+```bash
+export CANN_COLLECTION=Yau2022
+export CANN_NCBI_DIR="$PWD/datasets/NCBI2022"
+export CANN_REVISION_ROOT="$PWD"
 ```
 
-Only the four main benchmarks are included in this configuration mapping.
+The four main benchmarks, their directories, and the file stem each one reads:
 
-Defining `FASTA_PATH` here overrides the original fallback path in `data.py`.
+| `CANN_COLLECTION` | `CANN_NCBI_DIR` | File stem |
+| --- | --- | --- |
+| `Yau2020` | `datasets/NCBI2020` | `Yau2020_record_processed` |
+| `Yau2022` | `datasets/NCBI2022` | `Yau2022_record_processed` |
+| `NCBI2024` | `datasets/NCBI2024` | `NCBI_record_valid_nucleotide` |
+| `NCBI2024All` | `datasets/NCBI2024All` | `NCBI_record_valid_count` |
+
+The CSV and the FASTA share the stem, so `CANN_COLLECTION` and `CANN_NCBI_DIR` are
+enough to locate both. Prepare the FASTA as described in
+[Obtaining and Preparing FASTA Files](#obtaining-and-preparing-fasta-files).
+
+Features and results are written under `CANN_REVISION_ROOT`, in `features/` and
+`results/` respectively.
 
 ### Step 2: Read and Check the Selected Paths
 
@@ -283,8 +277,10 @@ Run the following in Bash:
 FASTA_PATH=$(python -c \
     "from src.config import FASTA_PATH; print(FASTA_PATH)")
 
-FEATURE_ROOT=$(python -c \
-    "from src.config import PSRT_BASE; print(PSRT_BASE)")
+FEATURES_ROOT=$(python -c \
+    "from src.config import FEATURES_ROOT; print(FEATURES_ROOT)")
+
+COLLECTION_DIR="${CANN_COLLECTION}_features"
 
 python - <<'PY'
 from src.config import CSV_PATH, FASTA_PATH
@@ -295,18 +291,20 @@ for path in (CSV_PATH, FASTA_PATH):
     print(f"Found: {path}")
 PY
 
-printf 'Feature directory: %s\n' "$FEATURE_ROOT"
+printf 'Feature directory: %s/main/%s\n' "$FEATURES_ROOT" "$COLLECTION_DIR"
 ```
 
-Use the same terminal for the following feature-generation steps. Repeat this step after changing `DATASET_NAME`.
+Use the same terminal for the following feature-generation steps. Repeat this step
+after changing `CANN_COLLECTION`.
 
 ### Step 3: Count Usable Genomes
 
 ```bash
-python src/cann.py \
+python src/cann_features.py \
     --mode count \
     --fasta "$FASTA_PATH" \
-    --out_root "$FEATURE_ROOT"
+    --out_root "$FEATURES_ROOT" \
+    --collection "$COLLECTION_DIR"
 ```
 
 The output includes:
@@ -322,10 +320,11 @@ Here, `N` is the number of cleaned unique genomes available for feature generati
 ```bash
 set -euo pipefail
 
-count_output=$(python src/cann.py \
+count_output=$(python src/cann_features.py \
     --mode count \
     --fasta "$FASTA_PATH" \
-    --out_root "$FEATURE_ROOT")
+    --out_root "$FEATURES_ROOT" \
+    --collection "$COLLECTION_DIR")
 
 genome_count=$(printf '%s\n' "$count_output" \
     | awk -F= '/^USABLE_GENOMES=/{print $2}')
@@ -335,53 +334,71 @@ if [[ ! "$genome_count" =~ ^[0-9]+$ ]] || (( genome_count == 0 )); then
     exit 1
 fi
 
-for ((task_id = 0; task_id < genome_count; task_id++)); do
-    python src/cann.py \
-        --mode worker \
-        --fasta "$FASTA_PATH" \
-        --out_root "$FEATURE_ROOT" \
-        --task_id "$task_id"
-done
-```
-
-Each worker reloads the FASTA and processes one genome. This loop runs sequentially and may take substantial time for a full dataset.
-
-To process a single genome, use its task index:
-
-```bash
-python src/cann.py \
+python src/cann_features.py \
     --mode worker \
     --fasta "$FASTA_PATH" \
-    --out_root "$FEATURE_ROOT" \
-    --task_id 0
+    --out_root "$FEATURES_ROOT" \
+    --collection "$COLLECTION_DIR" \
+    --task_id 0 \
+    --worker_count 1
 ```
 
-Matching feature files are overwritten when generation is repeated.
+One worker reads the FASTA once and processes every genome in turn. This runs
+sequentially and may take substantial time for a full dataset.
+
+To spread the work over several processes, give each the same `--worker_count` and
+its own `--task_id`:
+
+```bash
+WORKERS=8
+
+for ((task_id = 0; task_id < WORKERS; task_id++)); do
+    python src/cann_features.py \
+        --mode worker \
+        --fasta "$FASTA_PATH" \
+        --out_root "$FEATURES_ROOT" \
+        --collection "$COLLECTION_DIR" \
+        --task_id "$task_id" \
+        --worker_count "$WORKERS" &
+done
+
+wait
+```
+
+Worker `t` takes genomes `t`, `t + WORKERS`, `t + 2 * WORKERS`, and so on. Genomes
+whose feature files already exist are skipped; pass `--overwrite` to recompute them.
 
 ### Step 5: Validate Generated Features
 
 After all genomes have been processed:
 
 ```bash
-python src/cann.py \
+python src/cann_features.py \
     --mode validate \
     --fasta "$FASTA_PATH" \
-    --out_root "$FEATURE_ROOT"
+    --out_root "$FEATURES_ROOT" \
+    --collection "$COLLECTION_DIR"
 ```
 
-Resolve missing or malformed feature files before training.
+This checks that every usable genome has complete and consistent files, summarizes
+the timing, and exits with status 1 if anything is missing or malformed. Resolve any
+problems before training.
 
-The generated files are organized beneath the selected feature root:
+The generated files are organized beneath `$FEATURES_ROOT`, where `<collection>` is
+the value of `COLLECTION_DIR`:
 
-| Relative directory | Feature shape per genome |
+| Relative directory | Contents per genome |
 | --- | --- |
-| `output_psrt/all_features/k3/` | `(64, 2)` |
-| `output_psrt/all_features/k4/` | `(256, 2)` |
-| `output_psrt/all_features/k5/` | `(1024, 2)` |
-| `output_kmer/kmer_counts/6/` | `(4096,)` |
-| `output_kmer/kmer_counts/7/` | `(16384,)` |
+| `full/<collection>/genomes/` | one `.npz` holding all eleven facet columns and the k-mer counts |
+| `main/<collection>/output_psrt/all_features/k3/` | `(64, 2)` |
+| `main/<collection>/output_psrt/all_features/k4/` | `(256, 2)` |
+| `main/<collection>/output_psrt/all_features/k5/` | `(1024, 2)` |
+| `main/<collection>/output_kmer/kmer_counts/6/` | `(4096,)` |
+| `main/<collection>/output_kmer/kmer_counts/7/` | `(16384,)` |
 
-Facet filenames follow `<accession>_facet0.npy`. K-mer count filenames follow `<accession>.npy`.
+The `main/` tree holds the two filtration values used in the paper, 0 and 4^k, and is
+the tree the model scripts read. Facet filenames follow `<accession>_facet0.npy`.
+K-mer count filenames follow `<accession>.npy`.
 
 ### Step 6: Set the CPU Thread Configuration
 
@@ -431,28 +448,29 @@ After all 30 seeds finish successfully:
 python src/5CV.py --aggregate
 ```
 
-For `DATASET_NAME = "NCBI2022"`, the final summary is saved to:
+For `CANN_COLLECTION=Yau2022`, the final summary is saved to:
 
 ```text
-outputs/NCBI2022/final_results.txt
+results/5CV_Yau2022_main/final_results.txt
 ```
 
 The aggregation command expects all configured seed-result files.
 
 ### Step 9: Repeat for the Other Main Benchmarks
 
-Change `DATASET_NAME` in `src/config.py` and repeat Steps 2–8.
+Change `CANN_COLLECTION` and `CANN_NCBI_DIR`, then repeat Steps 2-8.
 
 Available selections:
 
 ```text
-NCBI2020
-NCBI2022
+Yau2020
+Yau2022
 NCBI2024
-NCBI2024_All
+NCBI2024All
 ```
 
-CSV and FASTA inputs remain directly inside `datasets/`. Generated features and results are separated by dataset.
+Each collection keeps its CSV and FASTA in its own directory under `datasets/`.
+Generated features and results are separated by collection.
 
 ## Evaluation Protocol
 
@@ -536,3 +554,4 @@ If you use CANN, its code, or its results in your research,
 please cite our accompanying paper:
 
 [CITATION LINK]
+
