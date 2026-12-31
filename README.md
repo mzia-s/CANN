@@ -553,5 +553,9 @@ We also retain the acknowledgment of [KmerTopology](https://github.com/hozumiyu/
 If you use CANN, its code, or its results in your research,
 please cite our accompanying paper:
 
-[CITATION LINK]
+Zia, M., Suwayyid, F., and Wei, G.-W. *CANN: Commutative Algebra Neural Networks for Virus Classification*. arXiv:2610.00283 (2026).
+
+- **Preprint:** https://arxiv.org/abs/2610.00283
+
+This entry will be updated with the journal reference once the paper appears.
 
